@@ -1,0 +1,11 @@
+{
+  "name": "টাকার হিসাব",
+  "short_name": "টাকার হিসাব",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F3F7F5",
+  "theme_color": "#0E5A40",
+  "lang": "bn"
+}
