@@ -140,6 +140,26 @@ main{padding:16px 16px 40px}
 .er{display:flex;justify-content:space-between;padding:8px 0;cursor:pointer}
 .er+.er{border-top:1px solid #e1ebe5}
 
+/* ===== Calculator ===== */
+.calc{background:#fff;border-radius:28px;padding:18px;box-shadow:0 10px 30px rgba(14,90,64,.15)}
+.cscr{background:linear-gradient(135deg,var(--dark),var(--green));color:#fff;border-radius:22px;
+  padding:18px 20px;margin-bottom:18px;text-align:right;min-height:150px;
+  display:flex;flex-direction:column;justify-content:flex-end;
+  box-shadow:inset 0 2px 10px rgba(0,0,0,.25)}
+.cscr small{opacity:.75;font-size:18px;min-height:24px;word-break:break-all}
+.cscr b{font-size:48px;font-weight:700;line-height:1.15;word-break:break-all}
+.cpad{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.cpad button{height:78px;border:0;border-radius:22px;font:inherit;font-size:30px;font-weight:600;
+  background:#F1F8F4;color:var(--ink);cursor:pointer;box-shadow:0 4px 0 #d5e4db;
+  transition:transform .08s,box-shadow .08s}
+.cpad button:active{transform:translateY(3px);box-shadow:0 1px 0 #d5e4db}
+.cpad .op{background:#E3F3EB;color:var(--dark);box-shadow:0 4px 0 #c3dccf}
+.cpad .op:active{box-shadow:0 1px 0 #c3dccf}
+.cpad .eq{background:var(--green);color:#fff;box-shadow:0 4px 0 var(--dark)}
+.cpad .eq:active{box-shadow:0 1px 0 var(--dark)}
+.cpad .cl{background:#FDE8E8;color:var(--red);box-shadow:0 4px 0 #f3c6c6}
+.cpad .cl:active{box-shadow:0 1px 0 #f3c6c6}
+
 /* ===== Toast & modal ===== */
 .toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 24px);z-index:40;
   transform:translate(-50%,30px);opacity:0;background:var(--dark);color:#fff;
@@ -213,6 +233,27 @@ main{padding:16px 16px 40px}
       <div id="list"></div>
     </section>
   </div>
+
+  <div id="tab-calc" hidden>
+    <section class="calc">
+      <div class="cscr"><small id="cExp"></small><b id="cDisp">0</b></div>
+      <div class="cpad" id="calcPad">
+        <button class="cl" data-k="C">C</button>
+        <button class="op" data-k="B">⌫</button>
+        <button class="op" data-k="(">(</button>
+        <button class="op" data-k=")">)</button>
+        <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button>
+        <button class="op" data-k="/">÷</button>
+        <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button>
+        <button class="op" data-k="*">×</button>
+        <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
+        <button class="op" data-k="-">−</button>
+        <button data-k="0">0</button><button data-k=".">.</button>
+        <button class="eq" data-k="=">=</button>
+        <button class="op" data-k="+">+</button>
+      </div>
+    </section>
+  </div>
 </main>
 
 <div class="scrim" id="scrim"></div>
@@ -221,6 +262,7 @@ main{padding:16px 16px 40px}
   <button data-t="entry" class="on"><b>🧮</b>হিসাব</button>
   <button data-t="daily"><b>📅</b>প্রতিদিনের হিসাব</button>
   <button data-t="history"><b>🕘</b>ইতিহাস</button>
+  <button data-t="calc"><b>🔢</b>ক্যালকুলেটর</button>
 </aside>
 
 <div class="toast" id="toast"></div>
@@ -365,7 +407,7 @@ function renderDaily(){
 function openMenu(){$("drawer").classList.add("show");$("scrim").classList.add("show")}
 function closeMenu(){$("drawer").classList.remove("show");$("scrim").classList.remove("show")}
 function showTab(t){
-  ["entry","daily","history"].forEach(k=>$("tab-"+k).hidden=k!==t);
+  ["entry","daily","history","calc"].forEach(k=>$("tab-"+k).hidden=k!==t);
   document.querySelectorAll("#drawer button").forEach(b=>b.classList.toggle("on",b.dataset.t===t));
   closeMenu();window.scrollTo(0,0);
 }
@@ -373,6 +415,7 @@ $("menuBtn").onclick=openMenu;
 $("scrim").onclick=closeMenu;
 document.querySelectorAll("#drawer button").forEach(b=>b.onclick=()=>showTab(b.dataset.t));
 
+/* ---------- name autocomplete ---------- */
 const NAMES=["Alif 03","Bappy 01","Bijoy 01","Chayan","Emon 04","Faizul","Justin","Mofassel","Nazmul 03","Nishat","Rabbi 01","Rakib 01","Rupam 01","Saddam 01","Saif 01","Sajib 01","Sakib 04","Simanta","Solaman 01"];
 // বাংলা কিবোর্ডে লিখলে ইংরেজি নাম বের করার জন্য বাংলা বানান
 const BN={
@@ -406,87 +449,119 @@ function showSug(){
   sug.innerHTML=m.length?m.map(n=>`<div data-v="${n}">${n}</div>`).join(""):'<div style="color:#0009">এই নামে কেউ নেই</div>';
   sug.classList.add("show");
 }
-function pick(v){nameIn.value=v;sug.classList.remove("show")}
-// বাংলায় লিখে একজনই মিললে সাথে সাথে ইংরেজি নাম বসে যাবে
-function autoEnglish(){
-  if(!hasBn(nameIn.value))return;
-  const m=find(nameIn.value);
-  if(m.length===1)pick(m[0]);
-}
-function settle(){
-  const q=bnDigits(nameIn.value).trim().toLowerCase();
-  const exact=NAMES.find(n=>n.toLowerCase()===q);
-  if(exact)nameIn.value=exact;
-  else{const m=q?find(nameIn.value):[];nameIn.value=m.length===1?m[0]:""}
-  sug.classList.remove("show");
-}
-nameIn.addEventListener("input",e=>{showSug();if(!e.isComposing)autoEnglish()});
-nameIn.addEventListener("compositionend",()=>{showSug();autoEnglish()});
 nameIn.addEventListener("focus",showSug);
-nameIn.addEventListener("blur",()=>setTimeout(settle,150));
-nameIn.addEventListener("keydown",e=>{
-  if(e.key==="Enter"){e.preventDefault();const f=sug.querySelector("[data-v]");if(f)pick(f.dataset.v);nameIn.blur()}
+nameIn.addEventListener("input",showSug);
+sug.addEventListener("click",e=>{
+  const d=e.target.closest("[data-v]");if(!d)return;
+  nameIn.value=d.dataset.v;sug.classList.remove("show");nameIn.blur();
 });
-sug.addEventListener("pointerdown",e=>{
-  const d=e.target.closest("[data-v]");
-  if(d){e.preventDefault();pick(d.dataset.v);nameIn.blur()}
-});
+document.addEventListener("click",e=>{if(!e.target.closest(".ac"))sug.classList.remove("show")});
 
-/* ---------- actions ---------- */
+/* ---------- save / copy / new / edit ---------- */
 function resetForm(){
-  inputs.forEach(e=>e.value="");
-  $("name").value="";$("shift").value="";$("lane").value="";$("date").value=today();
+  inputs.forEach(i=>i.value="");
+  nameIn.value="";$("shift").value="";$("lane").value="";
+  $("date").value=today();
   editing=null;calc();render();
-}
-function loadItem(i){
-  const h=recs[i];if(!h)return;
-  editing=i;
-  inputs.forEach(e=>e.value=h.q[e.dataset.n]||"");
-  $("date").value=h.date;$("name").value=NAMES.includes(h.name)?h.name:"";
-  $("shift").value=["A","B","C"].includes(h.shift)?h.shift:"";$("lane").value=["1","2","3","4"].includes(String(h.lane))?String(h.lane):"";
-  calc();render();showTab("entry");toast("এডিট করছেন");
 }
 
 $("saveBtn").onclick=()=>{
-  settle();
   const {c,t}=calc();
-  if(!c){toast("আগে নোটের সংখ্যা দিন");return}
-  const q={};notes.forEach(n=>{if(qty(n))q[n]=qty(n)});
-  const item={date:$("date").value||today(),name:$("name").value.trim(),shift:$("shift").value.trim(),lane:$("lane").value.trim(),q,c,t};
-  if(editing!==null)recs[editing]=item;else recs.unshift(item);
-  store();resetForm();toast("সেভ হয়েছে ✅");
+  if(!c){toast("আগে নোটের সংখ্যা লিখুন");return}
+  const q={};
+  notes.forEach(n=>{const v=qty(n);if(v)q[n]=v});
+  const rec={date:$("date").value||today(),name:nameIn.value.trim(),shift:$("shift").value,lane:$("lane").value,q,c,t};
+  if(editing!==null&&recs[editing]){recs[editing]=rec;toast("হিসাব আপডেট হয়েছে ✅")}
+  else{recs.unshift(rec);toast("হিসাব সেভ হয়েছে ✅")}
+  store();resetForm();
 };
 
-$("copyBtn").onclick=async()=>{
-  settle();
+$("copyBtn").onclick=()=>{
   const {c,t}=calc();
   if(!c){toast("কপি করার মতো কিছু নেই");return}
-  let s=`টাকার হিসাব - ${fmtDate($("date").value||today())}`+($("name").value.trim()?` (${$("name").value.trim()})`:"")+"\n";
-  if($("shift").value.trim())s+=`শিফট: ${$("shift").value.trim()}\n`;
-  if($("lane").value.trim())s+=`Lane (${$("lane").value.trim()})\n`;
-  notes.forEach(n=>{if(qty(n))s+=`${n} × ${qty(n)} = ${fmt(n*qty(n))}\n`});
-  s+=`মোট নোট: ${c} টি\nমোট টাকা: ৳ ${fmt(t)}`;
-  try{await navigator.clipboard.writeText(s)}
-  catch(e){const a=document.createElement("textarea");a.value=s;document.body.appendChild(a);a.select();document.execCommand("copy");a.remove()}
-  toast("কপি হয়েছে 📋");
+  const lines=[];
+  lines.push("তারিখ: "+fmtDate($("date").value||today()));
+  if(nameIn.value.trim())lines.push("নাম: "+nameIn.value.trim());
+  if($("shift").value)lines.push("শিফট: "+$("shift").value);
+  if($("lane").value)lines.push("লেন: "+$("lane").value);
+  lines.push("");
+  notes.forEach(n=>{const v=qty(n);if(v)lines.push(`৳${n} × ${v} = ${fmt(n*v)}`)});
+  lines.push("");
+  lines.push(`মোট: ${c} টি = ৳ ${fmt(t)}`);
+  const text=lines.join("\n");
+  const fallback=()=>{
+    const ta=document.createElement("textarea");
+    ta.value=text;ta.style.position="fixed";ta.style.opacity="0";
+    document.body.appendChild(ta);ta.select();
+    try{document.execCommand("copy");toast("কপি হয়েছে 📋")}catch(e){toast("কপি করা যায়নি")}
+    ta.remove();
+  };
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(()=>toast("কপি হয়েছে 📋")).catch(fallback);
+  }else fallback();
 };
 
 $("newBtn").onclick=()=>{resetForm();toast("নতুন হিসাব")};
 
+function loadItem(i){
+  const h=recs[i];if(!h)return;
+  editing=i;
+  $("date").value=h.date||today();
+  nameIn.value=h.name||"";
+  $("shift").value=h.shift||"";
+  $("lane").value=h.lane||"";
+  inputs.forEach(el=>{const v=(h.q||{})[el.dataset.n];el.value=v?v:""});
+  calc();render();showTab("entry");
+  toast("এডিট করছেন — সেভ চাপলে আপডেট হবে");
+}
+
+/* ---------- delete modal ---------- */
 $("no").onclick=()=>{$("modal").classList.remove("show");delIndex=null};
 $("yes").onclick=()=>{
   if(delIndex!==null){
     recs.splice(delIndex,1);
-    if(editing===delIndex)editing=null;else if(editing!==null&&editing>delIndex)editing--;
+    if(editing===delIndex)editing=null;
+    else if(editing!==null&&editing>delIndex)editing--;
     store();render();toast("মুছে ফেলা হয়েছে");
   }
-  $("modal").classList.remove("show");delIndex=null;
+  delIndex=null;$("modal").classList.remove("show");
 };
+$("modal").onclick=e=>{if(e.target===$("modal")){$("modal").classList.remove("show");delIndex=null}};
 
-/* ---------- start ---------- */
+/* ---------- calculator ---------- */
+(function(){
+  const disp=$("cDisp"),exp=$("cExp");let cur="";
+  const sym=s=>s.replace(/\*/g,"×").replace(/\//g,"÷");
+  const isOp=c=>"+-*/".includes(c);
+  const show=()=>{disp.textContent=cur?sym(cur):"0"};
+  document.querySelectorAll("#calcPad button").forEach(b=>b.onclick=()=>{
+    const v=b.dataset.k;
+    if(v==="C"){cur="";exp.textContent=""}
+    else if(v==="B"){cur=cur.slice(0,-1)}
+    else if(v==="="){
+      try{
+        if(!/^[0-9+\-*/.() ]+$/.test(cur))throw 0;
+        const r=Function('"use strict";return ('+cur+')')();
+        if(!isFinite(r))throw 0;
+        exp.textContent=sym(cur)+" =";
+        cur=String(Math.round(r*1e8)/1e8);
+      }catch(e){toast("ভুল হিসাব")}
+    }else{
+      if(isOp(v)){
+        if(cur===""&&v!=="-")return;
+        if(isOp(cur.slice(-1)))cur=cur.slice(0,-1);
+      }
+      cur+=v;
+    }
+    show();
+  });
+})();
+
+/* ---------- init ---------- */
 loadAll();
 $("date").value=today();
-calc();render();
+calc();
+render();
 </script>
 </body>
 </html>
