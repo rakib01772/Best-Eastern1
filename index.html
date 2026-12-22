@@ -215,13 +215,15 @@ main{padding:16px 16px 40px}
     <h2>🔐 Login</h2>
     <p>Money Declaration</p>
     <div class="ac"><input type="text" id="uid" lang="en" inputmode="email" placeholder="Your name (ID) — type first letter" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" aria-label="Your name (ID)"><div class="sug" id="lsug"></div></div>
+    <input type="email" id="email" placeholder="Email" autocomplete="email">
     <input type="password" id="pw" placeholder="Password" autocomplete="off">
     <input type="password" id="pw2" placeholder="Re-enter password" autocomplete="off" hidden>
     <button class="llink" id="showPw" type="button" style="margin:-4px 0 6px">👁 Show password</button>
     <button id="loginBtn">Login</button>
     <small id="lerr"></small>
     <div class="lnote" id="lnote"></div>
-    <button class="llink" id="forgotBtn" hidden>Forgot password?</button>
+    <button class="llink" id="forgotBtn">Forgot password?</button>
+    <button class="llink" id="modeBtn">নতুন অ্যাকাউন্ট খুলুন</button>
   </div>
 </div>
 
@@ -278,6 +280,7 @@ main{padding:16px 16px 40px}
     </section>
   </div>
 
+  <div id="tab-admin" hidden style="padding:12px"></div>
   <div id="tab-calc" hidden>
     <section class="calc">
       <div class="cscr"><small id="cExp"></small><b id="cDisp">0</b></div>
@@ -308,6 +311,7 @@ main{padding:16px 16px 40px}
   <button data-t="history"><b>🕘</b>ইতিহাস</button>
   <button data-t="calc"><b>🔢</b>ক্যালকুলেটর</button>
   <button id="pwBtn"><b>🔑</b>Change password</button>
+  <button id="adminBtn" hidden><b>🛡️</b>Admin</button>
   <button id="logoutBtn"><b>🚪</b>Logout</button>
 </aside>
 
@@ -501,7 +505,7 @@ function renderDaily(){
 function openMenu(){$("drawer").classList.add("show");$("scrim").classList.add("show")}
 function closeMenu(){$("drawer").classList.remove("show");$("scrim").classList.remove("show")}
 function showTab(t){
-  ["entry","daily","history","calc"].forEach(k=>$("tab-"+k).hidden=k!==t);
+  ["entry","daily","history","calc","admin"].forEach(k=>$("tab-"+k).hidden=k!==t);
   document.querySelectorAll("#drawer button").forEach(b=>b.classList.toggle("on",b.dataset.t===t));
   closeMenu();window.scrollTo(0,0);
 }
@@ -671,43 +675,115 @@ lsug.addEventListener("click",e=>{
   $("lerr").textContent="";refreshLogin();
 });
 document.addEventListener("click",e=>{if(!e.target.closest(".lbox .ac"))lsug.classList.remove("show")});
-const DOMAIN="@takar-hisab.example.com";
-const mail=n=>idKey(n)+DOMAIN;
-const nameOf=u=>NAMES.find(n=>mail(n)===u.email)||null;
+const ADMIN_UID="qWgN5YA0sVMOAtD1GauhRPf70vy2";
+const isAdmin=()=>!!(auth&&auth.currentUser&&auth.currentUser.uid===ADMIN_UID);
+let registering=false,busy=false;
 function unlock(name){
   curUser=name;
   $("badge").textContent=name;
+  $("adminBtn").hidden=!isAdmin();
   document.body.classList.remove("locked");
 }
 function refreshLogin(){
-  $("pw2").hidden=true;$("forgotBtn").hidden=true;
-  $("loginBtn").textContent="Login";
-  $("lnote").textContent="First time? Set a password (at least 6 characters)";
+  $("pw2").hidden=true;
+  $("uid").closest(".ac").hidden=!registering;
+  $("forgotBtn").hidden=registering;
+  $("loginBtn").textContent=registering?"Create account":"Login";
+  $("modeBtn").textContent=registering?"আগে থেকে অ্যাকাউন্ট আছে? Login":"নতুন অ্যাকাউন্ট খুলুন";
+  $("lnote").textContent=registering?"নাম বেছে নিন, আসল ইমেইল দিন, পাসওয়ার্ড কমপক্ষে ৬ অক্ষর":"";
 }
-function say(m){$("lerr").style.color="";$("lerr").textContent=m}
-async function tryLogin(){
-  const n=resolveName($("uid").value),p=$("pw").value;
-  say("");
-  if(!n)return say("This ID does not exist");
-  if(!auth)return say("No internet. Reload the page");
-  if(p.length<6)return say("Password must be at least 6 characters");
-  if(await isBlocked(n))return say("Access removed by admin");
-  $("loginBtn").disabled=true;
+function say(m,ok){$("lerr").style.color=ok?"var(--green)":"";$("lerr").textContent=m}
+$("modeBtn").onclick=()=>{registering=!registering;say("");refreshLogin()};
+const ERR={"auth/email-already-in-use":"এই ইমেইলে আগে থেকেই অ্যাকাউন্ট আছে","auth/invalid-email":"ইমেইল ঠিক নয়",
+  "auth/invalid-credential":"ইমেইল বা পাসওয়ার্ড ভুল","auth/invalid-login-credentials":"ইমেইল বা পাসওয়ার্ড ভুল",
+  "auth/too-many-requests":"অনেকবার চেষ্টা হয়েছে, পরে আবার করুন"};
+const errText=e=>ERR[e.code]||"হয়নি: "+(e.code||e.message);
+
+/* লগইনের পর প্রোফাইল ও ব্লক যাচাই */
+async function enter(u){
   try{
-    try{await auth.signInWithEmailAndPassword(mail(n),p)}
-    catch(e){
-      if(!["auth/user-not-found","auth/invalid-credential","auth/invalid-login-credentials"].includes(e.code))throw e;
-      await auth.createUserWithEmailAndPassword(mail(n),p);
+    let name="Admin";
+    if(u.uid!==ADMIN_UID){
+      if((await db.collection("blocked").doc(u.uid).get()).exists)return forceLogout("Access removed by admin");
+      const d=await db.collection("users").doc(u.uid).get();
+      if(!d.exists)return forceLogout("অ্যাকাউন্ট সম্পূর্ণ হয়নি। অ্যাডমিনকে জানান");
+      name=d.data().name;
     }
-    $("pw").value="";
+    if(auth.currentUser!==u)return;
+    lsSet("taka.name."+u.uid,name);unlock(name);loadAll();
   }catch(e){
-    say(e.code==="auth/email-already-in-use"||e.code==="auth/wrong-password"?"Wrong password":"Login failed: "+(e.code||e.message));
+    const n=lsGet("taka.name."+u.uid);
+    if(n&&e.code==="unavailable"){unlock(n);loadAll()}
+    else forceLogout(errText(e));
   }
-  $("loginBtn").disabled=false;
 }
-$("uid").addEventListener("input",()=>say(""));
-$("loginBtn").onclick=tryLogin;
-$("pw").addEventListener("keydown",e=>{if(e.key==="Enter")tryLogin()});
+async function register(email,p,n){
+  const u=(await auth.createUserWithEmailAndPassword(email,p)).user;
+  try{
+    const b=db.batch();
+    b.set(db.collection("names").doc(idKey(n)),{uid:u.uid});
+    b.set(db.collection("users").doc(u.uid),{name:n,email:u.email});
+    await b.commit();
+  }catch(e){
+    await u.delete().catch(()=>{});
+    throw new Error(e.code==="permission-denied"?"এই নামটি আগেই নেওয়া হয়েছে":e.message);
+  }
+}
+async function tryLogin(){
+  const email=$("email").value.trim(),p=$("pw").value,n=resolveName($("uid").value);
+  say("");
+  if(!auth)return say("No internet. Reload the page");
+  if(registering&&!n)return say("তালিকা থেকে নিজের নাম বেছে নিন");
+  if(!email)return say("ইমেইল দিন");
+  if(p.length<6)return say("Password must be at least 6 characters");
+  busy=true;$("loginBtn").disabled=true;
+  try{
+    if(registering)await register(email,p,n);
+    else await auth.signInWithEmailAndPassword(email,p);
+    $("pw").value="";registering=false;refreshLogin();
+    busy=false;await enter(auth.currentUser);
+  }catch(e){say(errText(e))}
+  busy=false;$("loginBtn").disabled=false;
+}
+$("forgotBtn").onclick=async()=>{
+  const email=$("email").value.trim();
+  if(!auth||!email)return say("উপরে ইমেইল লিখে আবার চাপুন");
+  try{await auth.sendPasswordResetEmail(email);say("রিসেট লিংক পাঠানো হয়েছে। Inbox ও Spam দেখুন",true)}
+  catch(e){say(errText(e))}
+};
+
+/* ---------- অ্যাডমিন প্যানেল ---------- */
+async function showAdmin(){
+  if(!isAdmin())return;
+  showTab("admin");
+  const box=$("tab-admin");box.textContent="লোড হচ্ছে...";
+  try{
+    const [us,bl]=await Promise.all([db.collection("users").get(),db.collection("blocked").get()]);
+    const off=new Set(bl.docs.map(d=>d.id));
+    box.textContent=us.empty?"কোনো ইউজার নেই":"";
+    us.docs.forEach(d=>{
+      const x=d.data(),card=document.createElement("div"),out=document.createElement("div");
+      card.style.cssText="background:#fff;color:#000;border-radius:14px;padding:12px;margin-bottom:10px";
+      card.innerHTML=`<b>${esc(x.name)}</b>${off.has(d.id)?" (Blocked)":""}<br><small>${esc(x.email)}</small><br>`;
+      const btn=(label,fn)=>{
+        const b=document.createElement("button");b.textContent=label;b.style.cssText="margin:8px 6px 0 0;padding:8px 10px";
+        b.onclick=async()=>{try{await fn()}catch(e){toast(errText(e))}};card.appendChild(b);
+      };
+      btn("হিসাব দেখুন",async()=>{
+        const h=await db.collection("hisab").doc(d.id).get();
+        const list=h.exists?h.data().recs||[]:[];
+        out.innerHTML=list.length?list.map(r=>`<div>${fmtDate(r.date)}${meta(r)} · ${r.c} টি নোট · ৳ ${fmt(r.t)}</div>`).join(""):"কোনো হিসাব নেই";
+      });
+      btn(off.has(d.id)?"Unblock":"Block",async()=>{
+        const ref=db.collection("blocked").doc(d.id);
+        await (off.has(d.id)?ref.delete():ref.set({at:Date.now()}));showAdmin();
+      });
+      btn("রিসেট লিংক পাঠান",async()=>{await auth.sendPasswordResetEmail(x.email);toast("পাঠানো হয়েছে")});
+      card.appendChild(out);box.appendChild(card);
+    });
+  }catch(e){box.textContent=errText(e)}
+}
+$("adminBtn").onclick=showAdmin;
 $("showPw").onclick=()=>{
   const sh=$("pw").type==="password";
   $("pw").type=sh?"text":"password";
@@ -715,7 +791,7 @@ $("showPw").onclick=()=>{
 };
 
 function lock(msg){
-  curUser=null;recs=[];render();closeMenu();showTab("entry");
+  curUser=null;recs=[];render();$("adminBtn").hidden=true;$("tab-admin").textContent="";closeMenu();showTab("entry");
   $("modal").classList.remove("show");$("pwModal").classList.remove("show");
   $("uid").value="";$("pw").value="";$("pw").type="password";$("showPw").textContent="👁 Show password";
   refreshLogin();document.body.classList.add("locked");say(msg||"");
@@ -753,8 +829,8 @@ async function isBlocked(name){
 let lockMsg="";
 function forceLogout(msg){lockMsg=msg;auth.signOut()}
 async function checkAccess(){
-  if(!curUser)return;
-  if(await isBlocked(curUser))forceLogout("Access removed by admin");
+  const u=auth&&auth.currentUser;if(!u||!curUser||isAdmin())return;
+  try{if((await db.collection("blocked").doc(u.uid).get({source:"server"})).exists)forceLogout("Access removed by admin")}catch(e){}
 }
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkAccess()});
 setInterval(checkAccess,60000);
@@ -765,8 +841,8 @@ $("date").value=today();
 calc();
 render();
 if(auth)auth.onAuthStateChanged(u=>{
-  const n=u&&nameOf(u);
-  if(n){unlock(n);loadAll();checkAccess()}
+  if(busy)return;
+  if(u)enter(u);
   else{lock(lockMsg);lockMsg=""}
 });
 else say("No internet. Reload the page");
