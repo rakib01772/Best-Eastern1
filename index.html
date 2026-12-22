@@ -337,6 +337,9 @@ main{padding:16px 16px 40px}
   </div>
 </div>
 
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script>
 const notes=[2,5,10,20,50,100,200,500,1000];
 const bg=["#FFE3EC","#FFEADB","#FFF5CC","#E6F7D4","#D8F5EA","#DCF0FB","#E4E8FD","#F0E3FB","#FFDEF2"];
@@ -345,23 +348,54 @@ const $=id=>document.getElementById(id);
 const KEY="history", PKEY="taka.avatar";
 let recs=[],editing=null,delIndex=null;
 
-/* ---------- storage ---------- */
-function loadAll(){
-  try{recs=JSON.parse(localStorage.getItem(KEY)||"[]");if(!Array.isArray(recs))recs=[]}catch(e){recs=[]}
-  // পুরোনো সাদামাটা ফাইলের হিসাব থাকলে সেটাও নিয়ে আসা
+/* ---------- storage (ফোনে কপি + Firestore) ---------- */
+let auth=null,db=null;
+try{
+  firebase.initializeApp({
+    apiKey:"AIzaSyCkML9oMjmivdzoBmZ1tyIr7IHlGLcrCic",
+    authDomain:"takar-hisab-4cb21.firebaseapp.com",
+    projectId:"takar-hisab-4cb21",
+    storageBucket:"takar-hisab-4cb21.firebasestorage.app",
+    messagingSenderId:"687656166712",
+    appId:"1:687656166712:web:d5ea159493986f97d58dcd"
+  });
+  auth=firebase.auth();db=firebase.firestore();
+}catch(e){}
+const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+const lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+const lsDel=k=>{try{localStorage.removeItem(k)}catch(e){}};
+const parseList=t=>{try{const a=JSON.parse(t||"[]");return Array.isArray(a)?a:[]}catch(e){return []}};
+const uKey=()=>KEY+"."+auth.currentUser.uid;
+async function push(){
+  const u=auth&&auth.currentUser;if(!u)return;
+  const k=uKey(),sent=JSON.stringify(recs);
   try{
-    const old=JSON.parse(localStorage.getItem("moneydecl.records")||"null");
-    if(old&&typeof old==="object"&&!localStorage.getItem("taka.migrated")){
-      Object.keys(old).forEach(d=>{
-        const r=old[d],q=r.q||{};let c=0,t=0;
-        Object.keys(q).forEach(n=>{c+=q[n];t+=n*q[n]});
-        if(c)recs.push({date:d,name:r.name||"",q,c,t});
-      });
-      localStorage.setItem("taka.migrated","1");store();
-    }
-  }catch(e){}
+    await db.collection("hisab").doc(u.uid).set({name:curUser,recs:JSON.parse(sent),updated:Date.now()});
+    if(lsGet(k)===sent)lsDel(k+".dirty");
+  }catch(e){toast("অনলাইনে সেভ হয়নি")}
 }
-const store=()=>{try{localStorage.setItem(KEY,JSON.stringify(recs))}catch(e){}};
+function store(){
+  if(!auth||!auth.currentUser)return;
+  lsSet(uKey(),JSON.stringify(recs));lsSet(uKey()+".dirty","1");push();
+}
+async function loadAll(){
+  const u=auth.currentUser,k=uKey();
+  recs=parseList(lsGet(k));render();
+  if(lsGet(k+".dirty"))return push();
+  try{
+    const d=await db.collection("hisab").doc(u.uid).get({source:"server"});
+    if(auth.currentUser!==u||lsGet(k+".dirty"))return;
+    if(d.exists){recs=d.data().recs||[];lsSet(k,JSON.stringify(recs))}
+    else{
+      // এই ফোনের আগের হিসাব অনলাইনে তোলা
+      const old=parseList(lsGet(KEY));
+      if(old.length&&!lsGet("taka.uploaded")&&confirm("এই ফোনে থাকা আগের হিসাবগুলো কি "+curUser+" এর?")){
+        recs=old;lsSet("taka.uploaded","1");store();
+      }
+    }
+    render();
+  }catch(e){toast("অনলাইন থেকে হিসাব আনা যায়নি")}
+}
 
 /* ---------- helpers ---------- */
 const fmt=v=>String(v).replace(/\B(?=(\d{3})+(?!\d))/g,",");
@@ -617,10 +651,8 @@ $("modal").onclick=e=>{if(e.target===$("modal")){$("modal").classList.remove("sh
   });
 })();
 
-/* ---------- login (নামের তালিকার সবাই, নিজের পাসওয়ার্ডসহ) ---------- */
-const ADMIN_CODE="admin123";   // পাসওয়ার্ড ভুলে গেলে রিসেট করার গোপন কোড — নিজেরটা দিন
-const PWP="taka.pw.";
-let curUser=null,resetMode=false;
+/* ---------- login (Firebase) ---------- */
+let curUser=null;
 
 const idKey=t=>String(t).toLowerCase().replace(/\s+/g,"");
 function resolveName(raw){const q=String(raw).trim().toLowerCase();return NAMES.find(n=>n.toLowerCase()===q)||null}
@@ -639,86 +671,71 @@ lsug.addEventListener("click",e=>{
   $("lerr").textContent="";refreshLogin();
 });
 document.addEventListener("click",e=>{if(!e.target.closest(".lbox .ac"))lsug.classList.remove("show")});
-async function sha(s){
-  try{
-    const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("taka|"+s));
-    return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("");
-  }catch(e){let h=5381;for(const c of "taka|"+s)h=((h<<5)+h+c.charCodeAt(0))|0;return "f"+h}
-}
-const pwKey=n=>PWP+idKey(n);
-const getPw=n=>{try{return localStorage.getItem(pwKey(n))}catch(e){return null}};
-const setPw=(n,h)=>{try{localStorage.setItem(pwKey(n),h);return true}catch(e){return false}};
-
+const DOMAIN="@takar-hisab.example.com";
+const mail=n=>idKey(n)+DOMAIN;
+const nameOf=u=>NAMES.find(n=>mail(n)===u.email)||null;
 function unlock(name){
   curUser=name;
   $("badge").textContent=name;
   document.body.classList.remove("locked");
 }
 function refreshLogin(){
-  const n=resolveName($("uid").value);
-  const first=n&&!getPw(n);
-  $("pw2").hidden=true;
-  $("forgotBtn").hidden=!(n&&!first);
-  if(!n||first)resetMode=false;
-  $("pw").placeholder=resetMode?"Admin code":"Password";
-  $("loginBtn").textContent=resetMode?"Reset":first?"Set password & login":"Login";
-  $("lnote").textContent=first?"First time — set your own password (at least 4 characters)":resetMode?"Get the reset code from the admin":"";
+  $("pw2").hidden=true;$("forgotBtn").hidden=true;
+  $("loginBtn").textContent="Login";
+  $("lnote").textContent="First time? Set a password (at least 6 characters)";
 }
+function say(m){$("lerr").style.color="";$("lerr").textContent=m}
 async function tryLogin(){
-  const n=resolveName($("uid").value),p=$("pw").value,err=$("lerr");
-  err.textContent="";
-  if(!n){err.textContent="This ID does not exist";return}
-  if(await isBlocked(n)){err.style.color="";err.textContent="Access removed by admin";return}
-  const saved=getPw(n);
-  if(resetMode){
-    if(p===ADMIN_CODE){
-      try{localStorage.removeItem(pwKey(n))}catch(e){}
-      resetMode=false;$("pw").value="";refreshLogin();
-      err.style.color="var(--green)";err.textContent="Reset done. Now set a new password";
-    }else{err.style.color="";err.textContent="Wrong code"}
-    return;
+  const n=resolveName($("uid").value),p=$("pw").value;
+  say("");
+  if(!n)return say("This ID does not exist");
+  if(!auth)return say("No internet. Reload the page");
+  if(p.length<6)return say("Password must be at least 6 characters");
+  if(await isBlocked(n))return say("Access removed by admin");
+  $("loginBtn").disabled=true;
+  try{
+    try{await auth.signInWithEmailAndPassword(mail(n),p)}
+    catch(e){
+      if(!["auth/user-not-found","auth/invalid-credential","auth/invalid-login-credentials"].includes(e.code))throw e;
+      await auth.createUserWithEmailAndPassword(mail(n),p);
+    }
+    $("pw").value="";
+  }catch(e){
+    say(e.code==="auth/email-already-in-use"||e.code==="auth/wrong-password"?"Wrong password":"Login failed: "+(e.code||e.message));
   }
-  err.style.color="";
-  if(!saved){                                   // প্রথমবার: নিজের পাসওয়ার্ড সেট
-    if(p.length<4){err.textContent="Password must be at least 4 characters";return}
-    if(!setPw(n,await sha(p))){err.textContent="Could not save password";return}
-  }else if(saved!==await sha(p)){
-    err.textContent="Wrong password";return;
-  }
-  try{localStorage.setItem("loggedIn",n)}catch(e){}
-  $("pw").value="";$("pw2").value="";
-  unlock(n);
+  $("loginBtn").disabled=false;
 }
-$("uid").addEventListener("input",()=>{$("lerr").textContent="";refreshLogin()});
+$("uid").addEventListener("input",()=>say(""));
 $("loginBtn").onclick=tryLogin;
 $("pw").addEventListener("keydown",e=>{if(e.key==="Enter")tryLogin()});
-$("pw2").addEventListener("keydown",e=>{if(e.key==="Enter")tryLogin()});
 $("showPw").onclick=()=>{
   const sh=$("pw").type==="password";
   $("pw").type=sh?"text":"password";
   $("showPw").textContent=sh?"🙈 Hide password":"👁 Show password";
 };
-$("forgotBtn").onclick=()=>{resetMode=!resetMode;$("pw").value="";$("lerr").textContent="";refreshLogin()};
 
-$("logoutBtn").onclick=()=>{
-  try{localStorage.removeItem("loggedIn")}catch(e){}
-  curUser=null;closeMenu();showTab("entry");
-  $("uid").value="";$("pw").value="";$("pw").type="password";$("showPw").textContent="👁 Show password";refreshLogin();
-  document.body.classList.add("locked");
-};
+function lock(msg){
+  curUser=null;recs=[];render();closeMenu();showTab("entry");
+  $("modal").classList.remove("show");$("pwModal").classList.remove("show");
+  $("uid").value="";$("pw").value="";$("pw").type="password";$("showPw").textContent="👁 Show password";
+  refreshLogin();document.body.classList.add("locked");say(msg||"");
+}
+$("logoutBtn").onclick=()=>{if(auth)auth.signOut()};
 
 /* পাসওয়ার্ড বদল */
 $("pwBtn").onclick=()=>{closeMenu();["oldPw","newPw","newPw2"].forEach(i=>$(i).value="");$("pwModal").classList.add("show")};
 $("pwCancel").onclick=()=>$("pwModal").classList.remove("show");
 $("pwModal").onclick=e=>{if(e.target===$("pwModal"))$("pwModal").classList.remove("show")};
 $("pwSave").onclick=async()=>{
-  if(!curUser)return;
+  const u=auth&&auth.currentUser;if(!u)return;
   const o=$("oldPw").value,n1=$("newPw").value,n2=$("newPw2").value;
-  if(getPw(curUser)!==await sha(o)){toast("Current password is wrong");return}
-  if(n1.length<4){toast("New password must be at least 4 characters");return}
+  if(n1.length<6){toast("New password must be at least 6 characters");return}
   if(n1!==n2){toast("Passwords do not match");return}
-  setPw(curUser,await sha(n1));
-  $("pwModal").classList.remove("show");toast("Password changed ✅");
+  try{
+    await u.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(u.email,o));
+    await u.updatePassword(n1);
+    $("pwModal").classList.remove("show");toast("Password changed ✅");
+  }catch(e){toast("Current password is wrong বা ইন্টারনেট নেই")}
 };
 
 /* ---------- অ্যাডমিন ব্লক (GitHub-এর access.json) ---------- */
@@ -733,14 +750,8 @@ async function isBlocked(name){
     return Array.isArray(j.blocked)&&j.blocked.some(x=>idKey(x)===idKey(name));
   }catch(e){return false}   // অফলাইন বা ফাইল না থাকলে ঢুকতে দেবে
 }
-function forceLogout(msg){
-  try{localStorage.removeItem("loggedIn")}catch(e){}
-  curUser=null;closeMenu();showTab("entry");
-  $("modal").classList.remove("show");$("pwModal").classList.remove("show");
-  $("uid").value="";$("pw").value="";refreshLogin();
-  document.body.classList.add("locked");
-  $("lerr").style.color="";$("lerr").textContent=msg;
-}
+let lockMsg="";
+function forceLogout(msg){lockMsg=msg;auth.signOut()}
 async function checkAccess(){
   if(!curUser)return;
   if(await isBlocked(curUser))forceLogout("Access removed by admin");
@@ -748,14 +759,17 @@ async function checkAccess(){
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkAccess()});
 setInterval(checkAccess,60000);
 
-try{const n=localStorage.getItem("loggedIn");if(n&&NAMES.includes(n)&&getPw(n)){unlock(n);checkAccess()}}catch(e){}
-refreshLogin();
-
 /* ---------- init ---------- */
-loadAll();
+refreshLogin();
 $("date").value=today();
 calc();
 render();
+if(auth)auth.onAuthStateChanged(u=>{
+  const n=u&&nameOf(u);
+  if(n){unlock(n);loadAll();checkAccess()}
+  else{lock(lockMsg);lockMsg=""}
+});
+else say("No internet. Reload the page");
 </script>
 </body>
 </html>
