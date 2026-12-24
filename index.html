@@ -313,6 +313,9 @@ main{padding:16px 16px 40px}
   <button data-t="history"><b>🕘</b>ইতিহাস</button>
   <button data-t="calc"><b>🔢</b>ক্যালকুলেটর</button>
   <button id="pwBtn"><b>🔑</b>Change password</button>
+  <button onclick="location.href='chat.html'"><b>💬</b>Chat</button>
+  <button onclick="location.href='chat.html#audio'"><b>📞</b>অডিও কল</button>
+  <button onclick="location.href='chat.html#video'"><b>📹</b>ভিডিও কল</button>
   <button id="adminBtn" hidden><b>🛡️</b>Admin</button>
   <button id="logoutBtn"><b>🚪</b>Logout</button>
 </aside>
@@ -801,7 +804,51 @@ async function showAdmin(){
     });
   }catch(e){box.textContent=errText(e)}
 }
-$("adminBtn").onclick=showAdmin;
+/* আলাদা Admin পাসওয়ার্ড: এই ফোনে শুধু hash সেভ হয়, কোডে কোনো পাসওয়ার্ড নেই */
+const APKEY="taka.adminpw";
+async function apHash(p){
+  const d=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(ADMIN_UID+":"+p));
+  return Array.from(new Uint8Array(d),b=>b.toString(16).padStart(2,"0")).join("");
+}
+function adminGate(){
+  if(!isAdmin())return;
+  const saved=lsGet(APKEY);
+  const inp=(id,ph)=>`<input id="${id}" type="password" autocomplete="off" placeholder="${ph}" style="width:100%;box-sizing:border-box;margin-top:10px;padding:12px;font-size:16px">`;
+  const box=document.createElement("form");
+  box.style.cssText="position:fixed;inset:0;z-index:99;background:#000a;display:flex;align-items:center;justify-content:center";
+  box.innerHTML=`<div style="background:#fff;color:#111;border-radius:16px;padding:20px;width:85%;max-width:320px">
+    <b>🛡️ ${saved?"Admin পাসওয়ার্ড দিন":"নতুন Admin পাসওয়ার্ড বসান"}</b>
+    ${saved?inp("apIn","Admin পাসওয়ার্ড"):inp("apAcc","লগইন পাসওয়ার্ড (যাচাই)")+inp("apIn","নতুন Admin পাসওয়ার্ড")+inp("apIn2","আবার লিখুন")}
+    <div style="display:flex;gap:8px;margin-top:12px"><button type="button" id="apNo" style="flex:1;padding:12px">বাতিল</button><button style="flex:1;padding:12px">${saved?"খুলুন":"সেভ"}</button></div>
+    ${saved?'<button type="button" id="apForgot" style="margin-top:12px;background:none;border:0;color:#06c">পাসওয়ার্ড ভুলে গেছেন?</button>':""}</div>`;
+  document.body.appendChild(box);
+  const q=id=>box.querySelector("#"+id);
+  const verify=p=>{const u=auth.currentUser;return u.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(u.email,p))};
+  q("apNo").onclick=()=>box.remove();
+  if(saved)q("apForgot").onclick=async()=>{
+    const p=q("apIn").value;
+    if(!p){q("apIn").placeholder="এখানে লগইন পাসওয়ার্ড দিন";toast("লগইন পাসওয়ার্ড লিখে আবার চাপুন");return}
+    try{await verify(p);lsDel(APKEY);box.remove();adminGate()}
+    catch(x){toast("পাসওয়ার্ড ভুল বা ইন্টারনেট নেই")}
+  };
+  box.onsubmit=async e=>{
+    e.preventDefault();
+    const p=q("apIn").value;
+    try{
+      if(saved){
+        if(await apHash(p)!==saved){toast("Admin পাসওয়ার্ড ভুল");return}
+      }else{
+        if(p.length<4){toast("কমপক্ষে ৪ অক্ষর দিন");return}
+        if(p!==q("apIn2").value){toast("দুটো পাসওয়ার্ড মেলেনি");return}
+        try{await verify(q("apAcc").value)}catch(x){toast("লগইন পাসওয়ার্ড ভুল বা ইন্টারনেট নেই");return}
+        lsSet(APKEY,await apHash(p));
+      }
+      box.remove();showAdmin();
+    }catch(x){toast("সমস্যা হয়েছে, আবার চেষ্টা করুন")}
+  };
+  q(saved?"apIn":"apAcc").focus();
+}
+$("adminBtn").onclick=()=>{closeMenu();adminGate()};
 $("lform").addEventListener("submit",e=>{e.preventDefault();if(!busy)tryLogin()});
 $("email").value=lsGet("taka.email")||"";
 $("uid").addEventListener("input",()=>say(""));
