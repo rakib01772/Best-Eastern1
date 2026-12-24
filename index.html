@@ -313,12 +313,7 @@ main{padding:16px 16px 40px}
   <button data-t="history"><b>🕘</b>ইতিহাস</button>
   <button data-t="calc"><b>🔢</b>ক্যালকুলেটর</button>
   <button id="pwBtn"><b>🔑</b>Change password</button>
-  <button onclick="location.href='notepad.html'"><b>📝</b>আমার নোটপ্যাড</button>
   <button onclick="pdfBox()"><b>📄</b>PDF ডাউনলোড</button>
-  <button onclick="location.href='gallery.html'"><b>🖼️</b>ছবির গ্যালারি</button>
-  <button onclick="location.href='chat.html'"><b>💬</b>Chat</button>
-  <button onclick="location.href='chat.html#audio'"><b>📞</b>অডিও কল</button>
-  <button onclick="location.href='chat.html#video'"><b>📹</b>ভিডিও কল</button>
   <button id="adminBtn" hidden><b>🛡️</b>Admin</button>
   <button id="logoutBtn"><b>🚪</b>Logout</button>
 </aside>
@@ -922,27 +917,15 @@ else say("No internet. Reload the page");
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script>
 /* ---------- A4 PDF ডাউনলোড ---------- */
-function pdfBox(){
+let pdfBusy=false;
+async function pdfBox(){
   closeMenu();
+  if(pdfBusy)return;
   if(!recs.length)return toast("কোনো সেভ করা হিসাব নেই");
-  const box=document.createElement("div");
-  box.style.cssText="position:fixed;inset:0;z-index:99;background:#000a;display:flex;align-items:center;justify-content:center";
-  const f="width:100%;box-sizing:border-box;margin:6px 0 10px;padding:12px;font-size:16px";
-  box.innerHTML=`<div style="background:#fff;color:#111;border-radius:16px;padding:20px;width:85%;max-width:320px">
-    <b>📄 PDF ডাউনলোড</b><p style="font-size:13px">তারিখ খালি রাখলে সব হিসাব আসবে</p>
-    শুরু<input type="date" style="${f}">শেষ<input type="date" style="${f}">
-    <div style="display:flex;gap:8px"><button style="flex:1;padding:12px">বাতিল</button><button style="flex:1;padding:12px">ডাউনলোড</button></div></div>`;
-  document.body.appendChild(box);
-  const [a,b]=box.querySelectorAll("input"),[no,go]=box.querySelectorAll("button");
-  a.value=b.value=today();
-  no.onclick=()=>box.remove();
-  go.onclick=async()=>{
-    const list=recs.filter(h=>(!a.value||h.date>=a.value)&&(!b.value||h.date<=b.value)).sort((x,y)=>x.date.localeCompare(y.date));
-    if(!list.length)return toast("এই তারিখে কোনো হিসাব নেই");
-    go.disabled=true;go.textContent="তৈরি হচ্ছে...";
-    try{await makePdf(list);box.remove()}
-    catch(e){toast("PDF বানানো যায়নি। ইন্টারনেট দেখুন");go.disabled=false;go.textContent="ডাউনলোড"}
-  };
+  pdfBusy=true;toast("PDF তৈরি হচ্ছে...");
+  try{await makePdf(recs.slice().sort((x,y)=>x.date.localeCompare(y.date)))}
+  catch(e){toast("PDF বানানো যায়নি। ইন্টারনেট দেখুন")}
+  pdfBusy=false;
 }
 async function makePdf(list){
   const td=(v,r)=>`<td style="border:1px solid #555;padding:4px 6px;text-align:${r?"right":"left"}">${v}</td>`;
