@@ -215,11 +215,13 @@ main{padding:16px 16px 40px}
     <h2>🔐 Login</h2>
     <p>Money Declaration</p>
     <div class="ac"><input type="text" id="uid" lang="en" inputmode="email" placeholder="Your name (ID) — type first letter" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" aria-label="Your name (ID)"><div class="sug" id="lsug"></div></div>
-    <input type="email" id="email" placeholder="Email" autocomplete="email">
-    <input type="password" id="pw" placeholder="Password" autocomplete="off">
+    <form id="lform" onsubmit="return false">
+    <input type="email" id="email" name="username" placeholder="Email" autocomplete="username">
+    <input type="password" id="pw" name="password" placeholder="Password" autocomplete="current-password">
     <input type="password" id="pw2" placeholder="Re-enter password" autocomplete="off" hidden>
     <button class="llink" id="showPw" type="button" style="margin:-4px 0 6px">👁 Show password</button>
-    <button id="loginBtn">Login</button>
+    <button type="submit" id="loginBtn">Login</button>
+    </form>
     <small id="lerr"></small>
     <div class="lnote" id="lnote"></div>
     <button class="llink" id="forgotBtn">Forgot password?</button>
@@ -685,6 +687,7 @@ function unlock(name){
   document.body.classList.remove("locked");
 }
 function refreshLogin(){
+  $("pw").autocomplete=registering?"new-password":"current-password";
   $("pw2").hidden=true;
   $("uid").closest(".ac").hidden=!registering;
   $("forgotBtn").hidden=registering;
@@ -740,6 +743,8 @@ async function tryLogin(){
   try{
     if(registering)await register(email,p,n);
     else await auth.signInWithEmailAndPassword(email,p);
+    lsSet("taka.email",email);
+    if(window.PasswordCredential)navigator.credentials.store(new PasswordCredential({id:email,password:p})).catch(()=>{});
     $("pw").value="";registering=false;refreshLogin();
     busy=false;await enter(auth.currentUser);
   }catch(e){say(errText(e))}
@@ -784,6 +789,9 @@ async function showAdmin(){
   }catch(e){box.textContent=errText(e)}
 }
 $("adminBtn").onclick=showAdmin;
+$("lform").addEventListener("submit",e=>{e.preventDefault();if(!busy)tryLogin()});
+$("email").value=lsGet("taka.email")||"";
+$("uid").addEventListener("input",()=>say(""));
 $("showPw").onclick=()=>{
   const sh=$("pw").type==="password";
   $("pw").type=sh?"text":"password";
