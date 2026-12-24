@@ -313,6 +313,9 @@ main{padding:16px 16px 40px}
   <button data-t="history"><b>🕘</b>ইতিহাস</button>
   <button data-t="calc"><b>🔢</b>ক্যালকুলেটর</button>
   <button id="pwBtn"><b>🔑</b>Change password</button>
+  <button onclick="location.href='notepad.html'"><b>📝</b>আমার নোটপ্যাড</button>
+  <button onclick="pdfBox()"><b>📄</b>PDF ডাউনলোড</button>
+  <button onclick="location.href='gallery.html'"><b>🖼️</b>ছবির গ্যালারি</button>
   <button onclick="location.href='chat.html'"><b>💬</b>Chat</button>
   <button onclick="location.href='chat.html#audio'"><b>📞</b>অডিও কল</button>
   <button onclick="location.href='chat.html#video'"><b>📹</b>ভিডিও কল</button>
@@ -914,6 +917,56 @@ if(auth)auth.onAuthStateChanged(u=>{
   else{lock(lockMsg);lockMsg=""}
 });
 else say("No internet. Reload the page");
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+/* ---------- A4 PDF ডাউনলোড ---------- */
+function pdfBox(){
+  closeMenu();
+  if(!recs.length)return toast("কোনো সেভ করা হিসাব নেই");
+  const box=document.createElement("div");
+  box.style.cssText="position:fixed;inset:0;z-index:99;background:#000a;display:flex;align-items:center;justify-content:center";
+  const f="width:100%;box-sizing:border-box;margin:6px 0 10px;padding:12px;font-size:16px";
+  box.innerHTML=`<div style="background:#fff;color:#111;border-radius:16px;padding:20px;width:85%;max-width:320px">
+    <b>📄 PDF ডাউনলোড</b><p style="font-size:13px">তারিখ খালি রাখলে সব হিসাব আসবে</p>
+    শুরু<input type="date" style="${f}">শেষ<input type="date" style="${f}">
+    <div style="display:flex;gap:8px"><button style="flex:1;padding:12px">বাতিল</button><button style="flex:1;padding:12px">ডাউনলোড</button></div></div>`;
+  document.body.appendChild(box);
+  const [a,b]=box.querySelectorAll("input"),[no,go]=box.querySelectorAll("button");
+  a.value=b.value=today();
+  no.onclick=()=>box.remove();
+  go.onclick=async()=>{
+    const list=recs.filter(h=>(!a.value||h.date>=a.value)&&(!b.value||h.date<=b.value)).sort((x,y)=>x.date.localeCompare(y.date));
+    if(!list.length)return toast("এই তারিখে কোনো হিসাব নেই");
+    go.disabled=true;go.textContent="তৈরি হচ্ছে...";
+    try{await makePdf(list);box.remove()}
+    catch(e){toast("PDF বানানো যায়নি। ইন্টারনেট দেখুন");go.disabled=false;go.textContent="ডাউনলোড"}
+  };
+}
+async function makePdf(list){
+  const td=(v,r)=>`<td style="border:1px solid #555;padding:4px 6px;text-align:${r?"right":"left"}">${v}</td>`;
+  const table=(head,rows)=>`<table style="width:100%;border-collapse:collapse;table-layout:auto;margin-top:12px"><tr style="background:#e4efe9;font-weight:700">${head.map(h=>td(h)).join("")}</tr>${rows}</table>`;
+  const pages=[];
+  for(let i=0;i<list.length;i+=25){
+    pages.push(table(["ক্রম","তারিখ","নাম","শিফট / লেন","নোট","টাকা"],list.slice(i,i+25).map((h,j)=>"<tr>"+td(i+j+1)+td(fmtDate(h.date))+td(esc(h.name||"নামহীন"))+td(esc([h.shift,h.lane].filter(Boolean).join(" / ")))+td(h.c,1)+td("৳ "+fmt(h.t),1)+"</tr>").join("")));
+  }
+  const sum=k=>list.reduce((s,h)=>s+(h[k]||0),0);
+  pages.push(table(["নোট","সংখ্যা","টাকা"],notes.map(n=>{const q=list.reduce((s,h)=>s+((h.q||{})[n]||0),0);return "<tr>"+td("৳ "+n)+td(q,1)+td("৳ "+fmt(n*q),1)+"</tr>"}).join("")+"<tr style='font-weight:700'>"+td("সর্বমোট")+td(sum("c"),1)+td("৳ "+fmt(sum("t")),1)+"</tr>")+`<div style="display:flex;justify-content:space-between;margin-top:70px"><span style="border-top:1px solid #000;padding:4px 24px">জমাদানকারী</span><span style="border-top:1px solid #000;padding:4px 24px">গ্রহণকারী</span></div>`);
+  const doc=new jspdf.jsPDF("p","mm","a4");
+  for(let i=0;i<pages.length;i++){
+    const el=document.createElement("div");
+    el.style.cssText="position:fixed;left:-9999px;top:0;width:794px;height:1123px;box-sizing:border-box;padding:56px 40px 40px 76px;background:#fff;color:#000;font:13px sans-serif";
+    el.innerHTML=`<div style="text-align:center"><b style="font-size:22px">BEST EASTERN</b><br>টাকার হিসাব (Money Declaration)<br>${fmtDate(list[0].date)} থেকে ${fmtDate(list[list.length-1].date)}</div>${pages[i]}<div style="text-align:right;margin-top:12px">পৃষ্ঠা ${i+1} / ${pages.length}</div>`;
+    document.body.appendChild(el);
+    try{
+      const c=await html2canvas(el,{scale:2,backgroundColor:"#fff"});
+      if(i)doc.addPage();
+      doc.addImage(c.toDataURL("image/jpeg",.92),"JPEG",0,0,210,297);
+    }finally{el.remove()}
+  }
+  doc.save("hisab-"+today()+".pdf");
+}
 </script>
 </body>
 </html>
