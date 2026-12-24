@@ -132,7 +132,7 @@ main{padding:16px 16px 40px}
   padding:14px 16px;margin:4px 0 14px;font-size:18px}
 .total b:last-child{font-size:20px}
 .actions{display:flex;gap:8px}
-.actions button{padding:14px 4px;border-radius:14px;font:inherit;font-size:15px;font-weight:600;
+.actions button{padding:14px 4px;border-radius:14px;font:inherit;font-size:13px;font-weight:600;
   border:1.5px solid;background:#fff;cursor:pointer}
 .b1{flex:3;background:var(--green)!important;color:#fff;border-color:var(--green)}
 .b2{flex:3;color:var(--blue);border-color:var(--blue)}
@@ -262,6 +262,7 @@ main{padding:16px 16px 40px}
     <div class="total"><b>মোট</b><span id="tCount">0 টি</span><b id="tTotal">৳ 0</b></div>
     <div class="actions">
       <button class="b1" id="saveBtn">💾 সেভ করুন</button>
+      <button class="b2" type="button" onclick="pdfBox(true)">⬇️ ডাউনলোড</button>
       <button class="b2" id="copyBtn">📋 কপি</button>
       <button class="b3" id="newBtn">🔄 নতুন</button>
     </div>
@@ -918,12 +919,18 @@ else say("No internet. Reload the page");
 <script>
 /* ---------- A4 PDF ডাউনলোড ---------- */
 let pdfBusy=false;
-async function pdfBox(){
+async function pdfBox(current){
   closeMenu();
   if(pdfBusy)return;
-  if(!recs.length)return toast("কোনো সেভ করা হিসাব নেই");
+  let list=recs.slice().sort((x,y)=>x.date.localeCompare(y.date));
+  const {c,t}=calc();
+  if(current&&c){
+    const q={};notes.forEach(n=>{const v=qty(n);if(v)q[n]=v});
+    list=[{date:$("date").value||today(),name:nameIn.value.trim(),shift:$("shift").value,lane:$("lane").value,q,c,t}];
+  }
+  if(!list.length)return toast("ডাউনলোড করার মতো হিসাব নেই");
   pdfBusy=true;toast("PDF তৈরি হচ্ছে...");
-  try{await makePdf(recs.slice().sort((x,y)=>x.date.localeCompare(y.date)))}
+  try{await makePdf(list)}
   catch(e){toast("PDF বানানো যায়নি। ইন্টারনেট দেখুন")}
   pdfBusy=false;
 }
